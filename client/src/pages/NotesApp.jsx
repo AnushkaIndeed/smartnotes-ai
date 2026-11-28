@@ -26,7 +26,7 @@ export default function NotesApp() {
 
   const activeNote = notes.find((n) => n._id === activeId);
   const selectedFile = chatTarget?.type === 'file' ? files.find((f) => f._id === chatTarget.id) : null;
-  const viewingPdf = selectedFile?.status === 'completed';
+  const viewingPdf = ['queued', 'processing', 'completed'].includes(selectedFile?.status);
 
   const handleCitationClick = (page) => {
     if (chatTarget?.type !== 'file') return;
@@ -285,7 +285,7 @@ export default function NotesApp() {
               PDFs
             </p>
             <label style={{ fontSize: '11px', color: 'var(--accent)', cursor: uploading ? 'not-allowed' : 'pointer', fontWeight: '500' }}>
-              {uploading ? 'Uploading and indexing...' : '+ Upload'}
+              {uploading ? 'Uploading...' : '+ Upload'}
               <input
                 type="file"
                 accept="application/pdf"
@@ -337,9 +337,9 @@ export default function NotesApp() {
                   }}>
                     {f.filename}
                   </span>
-                  {(f.status === 'processing' || f.status === 'failed') && (
+                  {['queued', 'processing', 'failed'].includes(f.status) && (
                     <span style={{ fontSize: '10px', flexShrink: 0, color: f.status === 'failed' ? 'var(--danger)' : 'var(--text-tertiary)' }}>
-                      {f.status === 'failed' ? 'failed' : 'indexing...'}
+                      {f.status === 'failed' ? 'failed' : f.status === 'queued' ? 'queued' : 'indexing...'}
                     </span>
                   )}
                 </div>
@@ -425,10 +425,8 @@ export default function NotesApp() {
                   <span style={{ fontSize: '36px' }}>📄</span>
                   <p style={{ fontSize: '15px', fontWeight: '500', color: 'var(--text-secondary)' }}>{chatTarget.title}</p>
                   <p style={{ fontSize: '13px', color: 'var(--text-tertiary)', maxWidth: '360px' }}>
-                    {selectedFile?.status === 'processing'
-                      ? 'Still indexing this document...'
-                      : selectedFile?.status === 'failed'
-                      ? 'This document could not be processed.'
+                    {selectedFile?.status === 'failed'
+                      ? selectedFile.errorMessage || 'This document could not be processed.'
                       : 'Uploaded before the viewer existed. Re-upload it to see it here. Chat still works.'}
                   </p>
                 </>

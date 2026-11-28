@@ -11,12 +11,13 @@
 - Route: `POST /api/ai/chat` (`server/routes/ai.js`)
 - Context: whole text, cut at 30,000 chars
 - Returns: `{ answer, truncated }`
+- UI history is not persisted; switching to another note or PDF clears the active chat.
 
 ## Regression checklist (run before every merge)
 
 - [x] Register, log in, log out
 - [x] Create, edit, delete a note
-- [ ] Move a note between folders
+- [x] Move a note between folders — N/A: the app has no folder feature; notes are standalone.
 - [x] Upload and delete a PDF
 - [x] Chat about a note
 - [x] Chat about a PDF

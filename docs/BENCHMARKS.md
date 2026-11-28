@@ -18,9 +18,9 @@
 
  The 1000-page peak is 677,773,312 bytes, converted to 646.26 MiB. Its truncation count was calculated with the same model tokenizer because the terminal filter omitted that JSON field.
 
-## End-to-end API timings
+## Day 6 blocking API timings
 
-These timings cover the Express upload request from start to response (extraction, embedding, and Qdrant storage) and one chat request through answer generation. They are elapsed `curl` `time_total` measurements.
+These upload timings are elapsed `curl` `time_total` measurements from the Day 6 synchronous flow, where the request waits for extraction, embedding, and Qdrant storage. Chat timings measure one request through answer generation.
 
 | Document | Pages | Upload total (s) | Chat answer (s) |
 |---|---:|---:|---:|
@@ -28,6 +28,17 @@ These timings cover the Express upload request from start to response (extractio
 | Synthetic text PDF (`sample_300.pdf`) | 300 | 3.301 | 1.805 |
 
 For each PDF, record `curl -w '%{time_total}\n'` for its upload and for one chat request against its returned file ID. Keep Qdrant, the processor, and Express running, and use the same question for both chat measurements so the results are comparable.
+
+## Upload timing comparison
+
+Day 6 handled indexing before responding, so the response time also represents time to completion. Day 8 responds after queueing; its completion duration includes queue wait and background processing. Day 8 completion duration is measured from the file record's `createdAt` to its `updatedAt` when marked `completed`. The 300-page Day 6 upload returned `completed` with 1,500 chunks in 3.301 seconds.
+
+| Document | Pages | Day 6 blocking response (s) | Day 6 upload to completed (s) | Day 8 queued response (s) | Day 8 upload to completed (s) |
+|---|---:|---:|---:|---:|---:|
+| Synthetic text PDF (`sample_300.pdf`) | 300 | 3.301 | 3.301 | pending | pending |
+| Synthetic text PDF (`sample_1000.pdf`) | 1000 | pending | pending | 0.112 | 11.53 |
+
+For Day 8, record `curl` `time_total` for the upload response. Measure time to completion as the difference between the file record's `createdAt` and its `updatedAt` after status becomes `completed`.
 
 ## Retrieval quality
 

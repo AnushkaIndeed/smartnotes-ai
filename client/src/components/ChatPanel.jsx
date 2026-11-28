@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAI } from '../hooks/useAI';
 
-export default function ChatPanel({ contentId, contentType, contentTitle, onCitationClick }) {
+export default function ChatPanel({ contentId, contentType, contentTitle, onCitationClick, disabledMessage }) {
   const [input, setInput] = useState('');
   const { messages, loading, error, sendMessage, clearMessages } = useAI();
   const bottomRef = useRef(null);
+  const canSend = !loading && !disabledMessage && input.trim().length > 0;
 
   // Clear chat history when user switches to a different note/file
   useEffect(() => {
@@ -18,6 +19,7 @@ export default function ChatPanel({ contentId, contentType, contentTitle, onCita
   }, [messages, loading]);
 
   const handleSend = () => {
+    if (disabledMessage) return;
     if (!input.trim() || loading) return;
     sendMessage(contentId, contentType, input.trim());
     setInput('');
@@ -70,7 +72,7 @@ export default function ChatPanel({ contentId, contentType, contentTitle, onCita
           className="text-xs text-center mt-4"
           style={{ color: 'var(--text-secondary)' }}
         >
-          Ask anything about this {contentType}
+          {disabledMessage || `Ask anything about this ${contentType}`}
         </p>
       )}
 
@@ -162,9 +164,9 @@ export default function ChatPanel({ contentId, contentType, contentTitle, onCita
         value={input}
         onChange={(e) => setInput(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Ask a question... (Enter to send)"
+        placeholder={disabledMessage || 'Ask a question...'}
         rows={2}
-        disabled={loading}
+        disabled={loading || !!disabledMessage}
         style={{
           background: 'var(--bg-primary)',
           color: 'var(--text-primary)',
@@ -175,10 +177,11 @@ export default function ChatPanel({ contentId, contentType, contentTitle, onCita
 
       <button
         onClick={handleSend}
-        disabled={loading || !input.trim()}
+        disabled={!canSend}
         style={{
-          background: 'var(--accent)',
-          color: '#fff',
+          background: canSend ? 'var(--accent)' : 'var(--bg-hover)',
+          color: canSend ? '#fff' : 'var(--text-tertiary)',
+          cursor: canSend ? 'pointer' : 'not-allowed',
         }}
         className="px-4 py-2 rounded-xl text-sm disabled:opacity-50 self-end"
       >

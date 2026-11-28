@@ -23,3 +23,25 @@ def test_ingest_missing_file_is_404():
 
 def test_ingest_requires_fields():
     assert client.post("/ingest", json={"doc_id": "d1"}).status_code == 422
+    
+def test_ingest_rejects_replace_with_a_later_start_page():
+    body = {**_body("u1/x.pdf"), "start_page": 26, "replace": True}
+    assert client.post("/ingest", json=body).status_code == 400
+
+
+def test_ingest_rejects_end_before_start():
+    body = {**_body("u1/x.pdf"), "start_page": 10, "end_page": 5, "replace": False}
+    assert client.post("/ingest", json=body).status_code == 400
+
+
+def test_ingest_rejects_page_zero():
+    body = {**_body("u1/x.pdf"), "start_page": 0, "replace": False}
+    assert client.post("/ingest", json=body).status_code == 422
+
+
+def test_inspect_rejects_path_traversal():
+    assert client.post("/inspect", json={"file_key": "../secret.pdf"}).status_code == 400
+
+
+def test_inspect_missing_file_is_404():
+    assert client.post("/inspect", json={"file_key": "u1/missing.pdf"}).status_code == 404

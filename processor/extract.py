@@ -19,16 +19,26 @@ import pymupdf
 MIN_CHARS = 20
 
 
-def iter_pages(pdf_path: Path) -> Iterator[dict]:
-    """Yield one record per page without keeping earlier pages in memory."""
+def count_pages(pdf_path: Path) -> int:
+    """Number of pages. Raises ValueError for encrypted PDFs."""
     with pymupdf.open(str(pdf_path)) as doc:
         if doc.needs_pass:
             raise ValueError("PDF is encrypted")
-        for index in range(doc.page_count):
-            page = doc.load_page(index)
-            text = page.get_text("text")
+        return doc.page_count
+
+
+def iter_pages(pdf_path: Path, start: int = 1, end: int | None = None) -> Iterator[dict]:
+    """Yield pages start..end (1-based, inclusive) one at a time. end=None means the last page."""
+    with pymupdf.open(str(pdf_path)) as doc:
+        if doc.needs_pass:
+            raise ValueError("PDF is encrypted")
+        if start < 1 or start > doc.page_count:
+            raise ValueError("start_page is beyond the end of the document")
+        last = doc.page_count if end is None else min(end, doc.page_count)
+        for index in range(start - 1, last):
+            text = doc.load_page(index).get_text("text")
             yield {
-                "page": index + 1,  # 1-based, matches what a reader sees
+                "page": index + 1,  # real page numbers, even when starting mid-document
                 "text": text,
                 "chars": len(text.strip()),
             }

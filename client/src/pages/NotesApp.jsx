@@ -6,6 +6,7 @@ import { useFiles } from '../hooks/useFiles';
 import { useTheme } from '../context/ThemeContext';
 import ChatPanel from '../components/ChatPanel';
 import PdfViewer from '../components/PdfViewer';
+import IndexingBanner from '../components/IndexingBanner';
 
 export default function NotesApp() {
   const { notes, loading, createNote, updateNote, deleteNote } = useNotes();
@@ -27,6 +28,12 @@ export default function NotesApp() {
   const activeNote = notes.find((n) => n._id === activeId);
   const selectedFile = chatTarget?.type === 'file' ? files.find((f) => f._id === chatTarget.id) : null;
   const viewingPdf = ['queued', 'processing', 'completed'].includes(selectedFile?.status);
+  const chatBlockedReason =
+  selectedFile?.status === 'queued' || selectedFile?.status === 'processing'
+    ? 'Chat unlocks when indexing finishes'
+    : selectedFile?.status === 'failed'
+    ? 'This document could not be processed'
+    : null;
 
   const handleCitationClick = (page) => {
     if (chatTarget?.type !== 'file') return;
@@ -338,8 +345,17 @@ export default function NotesApp() {
                     {f.filename}
                   </span>
                   {['queued', 'processing', 'failed'].includes(f.status) && (
-                    <span style={{ fontSize: '10px', flexShrink: 0, color: f.status === 'failed' ? 'var(--danger)' : 'var(--text-tertiary)' }}>
-                      {f.status === 'failed' ? 'failed' : f.status === 'queued' ? 'queued' : 'indexing...'}
+                    <span style={{
+                      fontSize: '10px', flexShrink: 0,
+                      color: f.status === 'failed' ? 'var(--danger)' : 'var(--text-tertiary)',
+                    }}>
+                      {f.status === 'failed'
+                        ? 'failed'
+                        : f.status === 'queued'
+                        ? 'queued'
+                        : f.totalPages
+                        ? `${Math.round(((f.pagesDone || 0) / f.totalPages) * 100)}%`
+                        : 'indexing...'}
                     </span>
                   )}
                 </div>
@@ -407,13 +423,18 @@ export default function NotesApp() {
               />
             </>
           ) : viewingPdf ? (
-            <PdfViewer
-              key={selectedFile._id}
-              fileId={selectedFile._id}
-              filename={selectedFile.filename}
-              totalPages={selectedFile.totalPages}
-              jump={citation && citation.fileId === selectedFile._id ? citation : null}
-            />
+            <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+              {selectedFile.status !== 'completed' && <IndexingBanner file={selectedFile} />}
+              <div style={{ flex: 1, minHeight: 0 }}>
+                <PdfViewer
+                  key={selectedFile._id}
+                  fileId={selectedFile._id}
+                  filename={selectedFile.filename}
+                  totalPages={selectedFile.totalPages}
+                  jump={citation && citation.fileId === selectedFile._id ? citation : null}
+                />
+              </div>
+            </div>
           ) : (
             <div style={{
               display: 'flex', flexDirection: 'column',
@@ -470,6 +491,7 @@ export default function NotesApp() {
           contentType={chatTarget?.type}
           contentTitle={chatTarget?.title}
           onCitationClick={handleCitationClick}
+          disabledMessage={chatBlockedReason}
         />
       </div>
 

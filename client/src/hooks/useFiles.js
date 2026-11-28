@@ -43,12 +43,12 @@ export function useFiles() {
   useEffect(() => {
     fetchFiles();
   }, []);
-  
+
   const hasPending = files.some((f) => f.status === 'queued' || f.status === 'processing');
 
   useEffect(() => {
   if (!hasPending) return;
-  const timer = setInterval(() => { fetchFiles().catch(() => {}); }, 3000);
+  const timer = setInterval(() => { fetchFiles().catch(() => {}); }, 2000);
   return () => clearInterval(timer);
   }, [hasPending]);
 

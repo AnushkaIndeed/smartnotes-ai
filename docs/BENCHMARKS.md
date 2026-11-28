@@ -40,6 +40,18 @@ Day 6 handled indexing before responding, so the response time also represents t
 
 For Day 8, record `curl` `time_total` for the upload response. Measure time to completion as the difference between the file record's `createdAt` and its `updatedAt` after status becomes `completed`.
 
+## Batch-size experiment
+
+Measured upload-to-completed time for `sample_1000.pdf`. Each run used a separate upload and the indicated worker `BATCH_PAGES` setting.
+
+| `BATCH_PAGES` | Total seconds |
+|---:|---:|
+| 10 | 18.01 |
+| 25 | 12.72 |
+| 100 | 10.65 |
+
+Larger batches completed faster in these runs. Progress feels coarser at 100 pages because the worker reports progress after each larger batch rather than in smaller increments.
+
 ## Retrieval quality
 
 Results use 15 answerable questions; the three no-answer probes are excluded from hit-rate and MRR. Average latency is the evaluation script's query-embedding-plus-search time.

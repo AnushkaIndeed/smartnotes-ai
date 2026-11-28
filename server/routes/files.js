@@ -5,7 +5,7 @@ const path = require('path');
 const File = require('../models/File');
 const authMiddleware = require('../middleware/auth');
 const { STORAGE_DIR, storagePath } = require('../lib/storage');
-const { ingestDocument, ProcessorError } = require('../lib/processor');
+const { enqueueIngest } = require('../lib/queue');
 
 const router = express.Router();
 
@@ -16,7 +16,7 @@ const upload = multer({
 });
 const uploadPdf = upload.single('file');
 
-// POST /api/files/upload
+// POST /api/files/upload: stores the PDF and queues indexing, then replies immediately
 router.post(
   '/upload',
   authMiddleware,
@@ -41,7 +41,7 @@ router.post(
       file = await File.create({
         filename: req.file.originalname,
         userId: req.userId,
-        status: 'processing',
+        status: 'queued',
       });
 
       const storageKey = `${req.userId}/${file._id}.pdf`;
@@ -51,34 +51,20 @@ router.post(
       file.storageKey = storageKey;
       await file.save();
 
-      const result = await ingestDocument({
-        docId: String(file._id),
-        userId: String(req.userId),
-        fileKey: storageKey,
-      });
+      // If this fails we clean up below. If it hung and succeeds late, the worker
+      // finds no record and skips the job.
+      await enqueueIngest(file._id);
 
-      if (!result.chunks) {
-        throw new ProcessorError(422, 'No readable text found. Scanned or image-only PDFs are not supported yet.');
-      }
-
-      file.status = 'completed';
-      file.totalPages = result.pages;
-      file.chunkCount = result.chunks;
-      await file.save();
-
-      res.status(201).json({
+      res.status(202).json({
         _id: file._id,
         filename: file.filename,
-        status: file.status,
-        totalPages: file.totalPages,
-        chunkCount: file.chunkCount,
+        status: 'queued',
+        totalPages: null,
       });
     } catch (err) {
-      // Don't leave half-finished uploads behind.
       if (file) await File.deleteOne({ _id: file._id }).catch(() => {});
       if (absPath) await fs.rm(absPath, { force: true }).catch(() => {});
-      const status = err instanceof ProcessorError ? err.status : 500;
-      res.status(status).json({ error: err.message });
+      res.status(err.status || 500).json({ error: err.message });
     }
   }
 );
@@ -87,7 +73,7 @@ router.post(
 router.get('/', authMiddleware, async (req, res) => {
   try {
     const files = await File.find({ userId: req.userId })
-      .select('filename createdAt status totalPages')
+      .select('filename createdAt status totalPages chunkCount errorMessage')
       .sort({ createdAt: -1 });
     res.json(files);
   } catch (err) {
@@ -95,7 +81,7 @@ router.get('/', authMiddleware, async (req, res) => {
   }
 });
 
-// GET /api/files/:id/file: stream the original PDF (owner only). Day 7's viewer uses this.
+// GET /api/files/:id/file: stream the original PDF (owner only)
 router.get('/:id/file', authMiddleware, async (req, res) => {
   try {
     const file = await File.findOne({ _id: req.params.id, userId: req.userId }).select('filename storageKey');
@@ -114,7 +100,7 @@ router.get('/:id/file', authMiddleware, async (req, res) => {
 });
 
 // DELETE /api/files/:id
-// NOTE: removes the database record only. Day 11 makes it also remove the stored PDF and the vectors.
+// NOTE: removes the database record only. Day 11 also removes the stored PDF and the vectors.
 router.delete('/:id', authMiddleware, async (req, res) => {
   try {
     const file = await File.findOneAndDelete({ _id: req.params.id, userId: req.userId });

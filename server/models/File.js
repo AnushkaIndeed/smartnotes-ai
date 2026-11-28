@@ -6,11 +6,12 @@ const fileSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
 
   // V2 fields. Old V1 documents have none of these and are treated as 'legacy'.
-  status: {
+    status: {
     type: String,
-    enum: ['legacy', 'processing', 'completed', 'failed'],
+    enum: ['legacy', 'queued', 'processing', 'completed', 'failed'],
     default: 'legacy',
   },
+  errorMessage: { type: String, default: null },
   storageKey: { type: String, default: null },
   totalPages: { type: Number, default: null },
   chunkCount: { type: Number, default: null },

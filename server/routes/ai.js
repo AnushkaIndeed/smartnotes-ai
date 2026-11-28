@@ -94,9 +94,9 @@ router.post('/chat', authMiddleware, async (req, res) => {
         return res.json({ answer, truncated: false, sources });
       }
 
-      if (status === 'processing') {
-        return res.status(409).json({ error: 'This document is still being processed.' });
-      }
+      if (status === 'processing' || status === 'queued') {
+  return res.status(409).json({ error: 'This document is still being processed.' });
+}
       if (status === 'failed') {
         return res.status(422).json({ error: 'This document could not be processed.' });
       }

@@ -34,8 +34,16 @@ async function callProcessor(path, body, timeoutMs) {
   return data;
 }
 
-const ingestDocument = ({ docId, userId, fileKey }) =>
-  callProcessor('/ingest', { doc_id: docId, user_id: userId, file_key: fileKey }, 10 * 60 * 1000);
+// Cheap check: page count, plus a 422 for encrypted or corrupt PDFs.
+const inspectDocument = ({ fileKey }) => callProcessor('/inspect', { file_key: fileKey }, 30 * 1000);
+
+// Index pages startPage..endPage. replace=true (first batch only) clears the document's old vectors.
+const ingestBatch = ({ docId, userId, fileKey, startPage, endPage, replace }) =>
+  callProcessor(
+    '/ingest',
+    { doc_id: docId, user_id: userId, file_key: fileKey, start_page: startPage, end_page: endPage, replace },
+    5 * 60 * 1000
+  );
 
 async function searchChunks({ userId, docIds, question, topK = 5 }) {
   const data = await callProcessor(
@@ -46,4 +54,4 @@ async function searchChunks({ userId, docIds, question, topK = 5 }) {
   return data.results;
 }
 
-module.exports = { ProcessorError, ingestDocument, searchChunks };
+module.exports = { ProcessorError, inspectDocument, ingestBatch, searchChunks };

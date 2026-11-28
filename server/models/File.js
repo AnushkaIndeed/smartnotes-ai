@@ -14,6 +14,7 @@ const fileSchema = new mongoose.Schema({
   errorMessage: { type: String, default: null },
   storageKey: { type: String, default: null },
   totalPages: { type: Number, default: null },
+  pagesDone: { type: Number, default: 0 },
   chunkCount: { type: Number, default: null },
 }, { timestamps: true });
 

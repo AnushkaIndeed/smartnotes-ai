@@ -73,7 +73,7 @@ router.post(
 router.get('/', authMiddleware, async (req, res) => {
   try {
     const files = await File.find({ userId: req.userId })
-      .select('filename createdAt status totalPages chunkCount errorMessage')
+      .select('filename createdAt status totalPages pagesDone chunkCount errorMessage')
       .sort({ createdAt: -1 });
     res.json(files);
   } catch (err) {

@@ -45,3 +45,8 @@ def test_inspect_rejects_path_traversal():
 
 def test_inspect_missing_file_is_404():
     assert client.post("/inspect", json={"file_key": "u1/missing.pdf"}).status_code == 404
+
+def test_count_requires_both_ids():
+    assert client.post("/count", json={"doc_id": "d1"}).status_code == 422
+    assert client.post("/count", json={"doc_id": "", "user_id": "u1"}).status_code == 422
+    

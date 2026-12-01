@@ -52,5 +52,17 @@ export function useFiles() {
   return () => clearInterval(timer);
   }, [hasPending]);
 
-  return { files, uploading, uploadError, uploadFile, deleteFile };
+  const retryFile = async (id) => {
+  setUploadError('');
+  try {
+    await api.post(`/files/${id}/retry`);
+    await fetchFiles();
+    return true;
+  } catch (err) {
+    setUploadError(err.response?.data?.error || 'Could not retry. Try again.');
+    return false;
+  }
+};
+
+  return { files, uploading, uploadError, uploadFile, deleteFile, retryFile };
 }

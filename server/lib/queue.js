@@ -4,6 +4,7 @@ const { withTimeout } = require('./async');
 
 const REDIS_URL = process.env.REDIS_URL || 'redis://localhost:6379';
 const QUEUE_NAME = 'document-processing';
+const UNAVAILABLE = 'The processing queue is not available right now.';
 
 // BullMQ workers require maxRetriesPerRequest: null on their Redis connection.
 const createConnection = () => new IORedis(REDIS_URL, { maxRetriesPerRequest: null });
@@ -14,7 +15,8 @@ function getQueue() {
     queue = new Queue(QUEUE_NAME, {
       connection: createConnection(),
       defaultJobOptions: {
-        attempts: 1, 
+        attempts: Number(process.env.JOB_ATTEMPTS || 3),
+        backoff: { type: 'exponential', delay: Number(process.env.JOB_BACKOFF_MS || 5000) },
         removeOnComplete: { age: 3600, count: 200 },
         removeOnFail: { age: 7 * 24 * 3600 },
       },
@@ -27,11 +29,24 @@ function getQueue() {
 // jobId = fileId, so the same file cannot be queued twice at once.
 async function enqueueIngest(fileId) {
   const id = String(fileId);
-  await withTimeout(
-    getQueue().add('ingest', { fileId: id }, { jobId: id }),
-    5000,
-    'The processing queue is not available right now.'
-  );
+  await withTimeout(getQueue().add('ingest', { fileId: id }, { jobId: id }), 5000, UNAVAILABLE);
 }
 
-module.exports = { QUEUE_NAME, createConnection, enqueueIngest };
+// User-initiated retry. The old failed job still sits in Redis under the same id, and BullMQ ignores a
+// new job whose id already exists, so remove it first. Never touch a job that is still alive.
+async function requeueIngest(fileId) {
+  const id = String(fileId);
+  const existing = await withTimeout(getQueue().getJob(id), 5000, UNAVAILABLE);
+  if (existing) {
+    const state = await withTimeout(existing.getState(), 5000, UNAVAILABLE);
+    if (state !== 'failed' && state !== 'completed') {
+      const err = new Error('This document is already being processed.');
+      err.status = 409;
+      throw err;
+    }
+    await withTimeout(existing.remove(), 5000, UNAVAILABLE);
+  }
+  await enqueueIngest(id);
+}
+
+module.exports = { QUEUE_NAME, createConnection, enqueueIngest, requeueIngest };

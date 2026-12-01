@@ -5,7 +5,7 @@ const path = require('path');
 const File = require('../models/File');
 const authMiddleware = require('../middleware/auth');
 const { STORAGE_DIR, storagePath } = require('../lib/storage');
-const { enqueueIngest } = require('../lib/queue');
+const { enqueueIngest, requeueIngest } = require('../lib/queue');
 
 const router = express.Router();
 
@@ -78,6 +78,36 @@ router.get('/', authMiddleware, async (req, res) => {
     res.json(files);
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+// POST /api/files/:id/retry: re-queue a failed document (resumes from its checkpoint)
+router.post('/:id/retry', authMiddleware, async (req, res) => {
+  let previous = null;
+  try {
+    // Atomic: only a failed document owned by this user can move to queued,
+    // so a double-click cannot queue it twice.
+    previous = await File.findOneAndUpdate(
+      { _id: req.params.id, userId: req.userId, status: 'failed' },
+      { $set: { status: 'queued', errorMessage: null } }
+    ).select('errorMessage');
+
+    if (!previous) {
+      const exists = await File.exists({ _id: req.params.id, userId: req.userId });
+      return exists
+        ? res.status(409).json({ error: 'Only failed documents can be retried.' })
+        : res.status(404).json({ error: 'File not found' });
+    }
+
+    await requeueIngest(req.params.id);
+    res.status(202).json({ _id: req.params.id, status: 'queued' });
+  } catch (err) {
+    if (previous) {
+      await File.updateOne(
+        { _id: req.params.id },
+        { $set: { status: 'failed', errorMessage: previous.errorMessage } }
+      ).catch(() => {});
+    }
+    res.status(err.status || 500).json({ error: err.message });
   }
 });
 

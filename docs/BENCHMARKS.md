@@ -52,6 +52,13 @@ Measured upload-to-completed time for `sample_1000.pdf`. Each run used a separat
 
 Larger batches completed faster in these runs. Progress feels coarser at 100 pages because the worker reports progress after each larger batch rather than in smaller increments.
 
+## Reliability tests
+
+| Test | Observation | Vectors before full recovery | Final vectors | Recovery time |
+|---|---|---:|---:|---:|
+| Test 2: 1,000-page crash-window recovery | Crashed after storing pages 51–75 without checkpointing; resumed from page 51 and completed. | Not recorded | 5,000 | 76.25 s |
+| Test 3: 300-page self-healing | After deleting vectors for pages 1–25, verification found 1,375 vectors instead of 1,500. The worker restarted from page 1 and completed. | 1,375 at verification | 1,500 | Not recorded |
+
 ## Retrieval quality
 
 Results use 15 answerable questions; the three no-answer probes are excluded from hit-rate and MRR. Average latency is the evaluation script's query-embedding-plus-search time.

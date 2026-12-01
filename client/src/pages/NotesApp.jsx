@@ -11,7 +11,7 @@ import IndexingBanner from '../components/IndexingBanner';
 export default function NotesApp() {
   const { notes, loading, createNote, updateNote, deleteNote } = useNotes();
   const { logout, user } = useAuth();
-  const { files, uploading, uploadError, uploadFile, deleteFile } = useFiles();
+  const { files, uploading, uploadError, uploadFile, deleteFile, retryFile } = useFiles();
   const { theme, toggleTheme } = useTheme();
 
   const [activeId, setActiveId] = useState(null);
@@ -450,6 +450,24 @@ export default function NotesApp() {
                       ? selectedFile.errorMessage || 'This document could not be processed.'
                       : 'Uploaded before the viewer existed. Re-upload it to see it here. Chat still works.'}
                   </p>
+                  {selectedFile?.status === 'failed' && (
+                    <>
+                      {selectedFile.pagesDone > 0 && (
+                        <p style={{ fontSize: '12px', color: 'var(--text-tertiary)' }}>
+                          Retry resumes from page {selectedFile.pagesDone + 1} of {selectedFile.totalPages}.
+                        </p>
+                      )}
+                      <button
+                        onClick={() => retryFile(selectedFile._id)}
+                        style={{
+                          padding: '7px 16px', fontSize: '13px', fontWeight: '500', cursor: 'pointer',
+                          background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: '7px',
+                        }}
+                      >
+                        Retry indexing
+                      </button>
+                    </>
+                  )}
                 </>
               ) : (
                 <>

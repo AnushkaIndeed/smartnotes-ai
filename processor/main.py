@@ -129,3 +129,16 @@ def ingest_endpoint(req: IngestRequest, request: Request):
         raise HTTPException(status_code=422, detail=str(exc))
     except RuntimeError:  # corrupt file
         raise HTTPException(status_code=422, detail="Could not read this PDF")
+
+class CountRequest(BaseModel):
+    doc_id: str = Field(min_length=1)
+    user_id: str = Field(min_length=1)
+
+
+class CountResponse(BaseModel):
+    chunks: int
+
+
+@app.post("/count", response_model=CountResponse, dependencies=[Depends(require_internal_key)])
+def count_endpoint(req: CountRequest, request: Request):
+    return {"chunks": vectorstore.count_points(request.app.state.qdrant, req.doc_id, req.user_id)}

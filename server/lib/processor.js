@@ -53,5 +53,10 @@ async function searchChunks({ userId, docIds, question, topK = 5 }) {
   );
   return data.results;
 }
+// How many vectors Qdrant holds for this document.
+async function countChunks({ docId, userId }) {
+  const data = await callProcessor('/count', { doc_id: docId, user_id: userId }, 30 * 1000);
+  return data.chunks;
+}
 
-module.exports = { ProcessorError, inspectDocument, ingestBatch, searchChunks };
+module.exports = { ProcessorError, inspectDocument, ingestBatch, searchChunks, countChunks };

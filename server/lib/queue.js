@@ -48,5 +48,14 @@ async function requeueIngest(fileId) {
   }
   await enqueueIngest(id);
 }
-
-module.exports = { QUEUE_NAME, createConnection, enqueueIngest, requeueIngest };
+// Best effort: drop a document's job when the document is deleted. A job that is running right now is
+// locked and cannot be removed. The worker notices the deletion itself.
+async function removeIngestJob(fileId) {
+  try {
+    const job = await withTimeout(getQueue().getJob(String(fileId)), 3000, UNAVAILABLE);
+    if (job) await withTimeout(job.remove(), 3000, UNAVAILABLE);
+  } catch (err) {
+    console.warn(`[queue] could not remove job ${fileId}: ${err.message}`);
+  }
+}
+module.exports = { QUEUE_NAME, createConnection, enqueueIngest, requeueIngest, removeIngestJob };

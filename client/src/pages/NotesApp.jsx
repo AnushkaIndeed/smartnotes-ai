@@ -86,9 +86,14 @@ export default function NotesApp() {
   };
 
   const handleDeleteFile = async (id) => {
-  const ok = await deleteFile(id);
-  if (ok && chatTarget?.id === id) setChatTarget(null);
-};
+    const f = files.find((x) => x._id === id);
+    if (!window.confirm(`Delete "${f?.filename || 'this PDF'}"? This removes the PDF and its search index.`)) return;
+    const ok = await deleteFile(id);
+    if (ok && chatTarget?.id === id) {
+      setChatTarget(null);
+      setCitation(null);
+    }
+  };
 
   const handleSelectNote = (note) => {
     setActiveId(note._id);
@@ -97,6 +102,7 @@ export default function NotesApp() {
   };
 
   const handleSelectFile = (file) => {
+    if (file.status === 'deleting') return;
     setCitation(null);
     setActiveId(null);
     setTitle('');
@@ -344,13 +350,15 @@ export default function NotesApp() {
                   }}>
                     {f.filename}
                   </span>
-                  {['queued', 'processing', 'failed'].includes(f.status) && (
+                  {['queued', 'processing', 'failed', 'deleting'].includes(f.status) && (
                     <span style={{
                       fontSize: '10px', flexShrink: 0,
-                      color: f.status === 'failed' ? 'var(--danger)' : 'var(--text-tertiary)',
+                      color: ['failed', 'deleting'].includes(f.status) ? 'var(--danger)' : 'var(--text-tertiary)',
                     }}>
                       {f.status === 'failed'
                         ? 'failed'
+                        : f.status === 'deleting'
+                        ? 'deleting...'
                         : f.status === 'queued'
                         ? 'queued'
                         : f.totalPages

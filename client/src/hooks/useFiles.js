@@ -29,16 +29,17 @@ export function useFiles() {
   };
 
   const deleteFile = async (id) => {
-    setUploadError('');
-    try {
-      await api.delete(`/files/${id}`);
-      setFiles((prev) => prev.filter((f) => f._id !== id));
-      return true;
-    } catch (err) {
-      setUploadError(err.response?.data?.error || 'Could not delete the PDF.');
-      return false;
-    }
-  };
+  setUploadError('');
+  try {
+    await api.delete(`/files/${id}`);
+    setFiles((prev) => prev.filter((f) => f._id !== id));
+    return true;
+  } catch (err) {
+    setUploadError(err.response?.data?.error || 'Could not delete the PDF.');
+    fetchFiles().catch(() => {}); // the row may now show as "deleting..."
+    return false;
+  }
+};
 
   useEffect(() => {
     fetchFiles();

@@ -49,4 +49,8 @@ def test_inspect_missing_file_is_404():
 def test_count_requires_both_ids():
     assert client.post("/count", json={"doc_id": "d1"}).status_code == 422
     assert client.post("/count", json={"doc_id": "", "user_id": "u1"}).status_code == 422
-    
+
+def test_delete_requires_both_ids():
+    assert client.post("/delete", json={"doc_id": "d1"}).status_code == 422
+    assert client.post("/delete", json={"doc_id": "", "user_id": "u1"}).status_code == 422
+    assert client.post("/delete", json={"doc_id": "d1", "user_id": ""}).status_code == 422

@@ -112,3 +112,21 @@ def search(client: QdrantClient, vector: list[float], user_id: str,
         }
         for p in response.points
     ]
+
+def list_documents(client: QdrantClient) -> dict[str, tuple[str, int]]:
+    """doc_id -> (user_id, point count). Scrolls payloads only: fine locally, not for huge collections."""
+    if not client.collection_exists(COLLECTION):
+        return {}
+    docs: dict[str, list] = {}
+    offset = None
+    while True:
+        points, offset = client.scroll(
+            collection_name=COLLECTION, limit=1000, offset=offset,
+            with_payload=["doc_id", "user_id"], with_vectors=False,
+        )
+        for p in points:
+            entry = docs.setdefault(p.payload["doc_id"], [p.payload["user_id"], 0])
+            entry[1] += 1
+        if offset is None:
+            break
+    return {doc_id: (user_id, n) for doc_id, (user_id, n) in docs.items()}

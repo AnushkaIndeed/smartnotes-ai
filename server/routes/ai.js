@@ -65,6 +65,7 @@ router.post('/chat', authMiddleware, async (req, res) => {
     if (contentType === 'file') {
       const file = await File.findOne({ _id: contentId, userId: req.userId });
       if (!file) return res.status(404).json({ error: 'File not found' });
+      if (file.status === 'deleting') return res.status(404).json({ error: 'File not found' });
 
       const status = file.status || 'legacy';
 

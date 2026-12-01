@@ -5,7 +5,9 @@ const path = require('path');
 const File = require('../models/File');
 const authMiddleware = require('../middleware/auth');
 const { STORAGE_DIR, storagePath } = require('../lib/storage');
-const { enqueueIngest, requeueIngest } = require('../lib/queue');
+const { enqueueIngest, requeueIngest, removeIngestJob } = require('../lib/queue');
+const { inspectDocument, deleteVectors, ProcessorError } = require('../lib/processor');
+const { MAX_PDF_PAGES, exceedsPageLimit, pageLimitMessage } = require('../lib/limits');
 
 const router = express.Router();
 
@@ -16,7 +18,7 @@ const upload = multer({
 });
 const uploadPdf = upload.single('file');
 
-// POST /api/files/upload: stores the PDF and queues indexing, then replies immediately
+// POST /api/files/upload: stores the PDF, validates it, queues indexing, replies immediately
 router.post(
   '/upload',
   authMiddleware,
@@ -39,7 +41,7 @@ router.post(
       }
 
       file = await File.create({
-        filename: req.file.originalname,
+        filename: req.file.originalname.slice(0, 200),
         userId: req.userId,
         status: 'queued',
       });
@@ -51,8 +53,19 @@ router.post(
       file.storageKey = storageKey;
       await file.save();
 
-      // If this fails we clean up below. If it hung and succeeds late, the worker
-      // finds no record and skips the job.
+      // Early validation, best effort: reject encrypted, corrupt and over-long PDFs right away.
+      // If the document service is down we skip this; the worker validates again before indexing.
+      try {
+        const { pages } = await inspectDocument({ fileKey: storageKey, timeoutMs: 5000 });
+        if (exceedsPageLimit(pages, MAX_PDF_PAGES)) {
+          const tooLong = new Error(pageLimitMessage(pages, MAX_PDF_PAGES));
+          tooLong.status = 413;
+          throw tooLong;
+        }
+      } catch (err) {
+        if (err.status === 413 || (err instanceof ProcessorError && err.status === 422)) throw err;
+      }
+
       await enqueueIngest(file._id);
 
       res.status(202).json({
@@ -80,6 +93,7 @@ router.get('/', authMiddleware, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
 // POST /api/files/:id/retry: re-queue a failed document (resumes from its checkpoint)
 router.post('/:id/retry', authMiddleware, async (req, res) => {
   let previous = null;
@@ -114,7 +128,11 @@ router.post('/:id/retry', authMiddleware, async (req, res) => {
 // GET /api/files/:id/file: stream the original PDF (owner only)
 router.get('/:id/file', authMiddleware, async (req, res) => {
   try {
-    const file = await File.findOne({ _id: req.params.id, userId: req.userId }).select('filename storageKey');
+    const file = await File.findOne({
+      _id: req.params.id,
+      userId: req.userId,
+      status: { $ne: 'deleting' },
+    }).select('filename storageKey');
     if (!file || !file.storageKey) {
       return res.status(404).json({ error: 'Original file not available' });
     }
@@ -130,11 +148,35 @@ router.get('/:id/file', authMiddleware, async (req, res) => {
 });
 
 // DELETE /api/files/:id
-// NOTE: removes the database record only. Day 11 also removes the stored PDF and the vectors.
+// Mark, clean up, delete the record LAST. Every step is safe to repeat, so a half-finished delete
+// (for example the document service was down) can be retried by clicking delete again.
 router.delete('/:id', authMiddleware, async (req, res) => {
   try {
-    const file = await File.findOneAndDelete({ _id: req.params.id, userId: req.userId });
+    // 1. Mark (and check ownership in the same step). The worker stops when it sees 'deleting',
+    //    and chat and download treat the document as gone from now on.
+    const file = await File.findOneAndUpdate(
+      { _id: req.params.id, userId: req.userId },
+      { $set: { status: 'deleting' } }
+    ).select('storageKey');
     if (!file) return res.status(404).json({ error: 'File not found' });
+
+    // 2. Drop its queued job (a job that is running right now stops by itself).
+    await removeIngestJob(file._id);
+
+    // 3. Remove the vectors and the stored PDF. Old V1 documents have neither.
+    if (file.storageKey) {
+      try {
+        await deleteVectors({ docId: String(file._id), userId: String(req.userId) });
+      } catch {
+        return res.status(503).json({
+          error: "Could not remove this document's search data. Try deleting it again in a moment.",
+        });
+      }
+      await fs.rm(storagePath(file.storageKey), { force: true });
+    }
+
+    // 4. Only now forget the document.
+    await File.deleteOne({ _id: file._id });
     res.json({ message: 'File deleted' });
   } catch (err) {
     res.status(500).json({ error: err.message });

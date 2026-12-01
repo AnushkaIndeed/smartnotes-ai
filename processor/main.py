@@ -142,3 +142,21 @@ class CountResponse(BaseModel):
 @app.post("/count", response_model=CountResponse, dependencies=[Depends(require_internal_key)])
 def count_endpoint(req: CountRequest, request: Request):
     return {"chunks": vectorstore.count_points(request.app.state.qdrant, req.doc_id, req.user_id)}
+
+
+class DeleteRequest(BaseModel):
+    doc_id: str = Field(min_length=1)
+    user_id: str = Field(min_length=1)
+
+
+class DeleteResponse(BaseModel):
+    deleted: int
+
+
+@app.post("/delete", response_model=DeleteResponse, dependencies=[Depends(require_internal_key)])
+def delete_endpoint(req: DeleteRequest, request: Request):
+    """Remove all vectors of one document. Needs BOTH ids, so one user can't delete another's data."""
+    client = request.app.state.qdrant
+    before = vectorstore.count_points(client, req.doc_id, req.user_id)
+    vectorstore.delete_document(client, req.doc_id, req.user_id)
+    return {"deleted": before}

@@ -14,7 +14,7 @@ from itertools import islice
 
 from chunker import DEFAULT_OVERLAP, DEFAULT_SIZE, iter_chunks
 from vectorstore import count_points, delete_document, ensure_collection, get_client, upsert_chunks
-
+from vectorstore import count_points, delete_document, ensure_collection, get_client, list_documents, upsert_chunks
 
 def batched(iterable, n):
     it = iter(iterable)
@@ -66,6 +66,7 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     add = sub.add_parser("add")
+    docs = sub.add_parser("docs")
     add.add_argument("jsonl")
     add.add_argument("--doc-id", required=True)
     add.add_argument("--user-id", required=True)
@@ -101,6 +102,11 @@ def main() -> int:
         elif args.cmd == "delete":
             delete_document(get_client(), args.doc_id, args.user_id)
             print("deleted (if it existed)")
+        elif args.cmd == "docs":
+            found = list_documents(get_client())
+            for doc_id, (user_id, n) in sorted(found.items()):
+                print(f"{doc_id}  user={user_id}  points={n}")
+            print(f"{len(found)} document(s) with vectors")
     except Exception as exc:
         print(f"Failed: {exc}", file=sys.stderr)
         return 1

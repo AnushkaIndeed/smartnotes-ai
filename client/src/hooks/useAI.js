@@ -23,6 +23,7 @@ export function useAI() {
         text: res.data.answer,
         truncated: res.data.truncated,
         sources: res.data.sources || [],
+        model: res.data.model,
       };
       setMessages((prev) => [...prev, aiMessage]);
 

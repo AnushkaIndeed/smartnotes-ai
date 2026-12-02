@@ -1,25 +1,15 @@
 const express = require('express');
-const { GoogleGenerativeAI } = require('@google/generative-ai');
 const Note = require('../models/Note');
 const File = require('../models/File');
 const authMiddleware = require('../middleware/auth');
 const { searchChunks, ProcessorError } = require('../lib/processor');
 const { buildPrompt, extractCitations } = require('../lib/rag');
-
-const _apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
-const genAI = new GoogleGenerativeAI(_apiKey);
-const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+const { generate, modelLabel, LlmError } = require('../lib/llm');
 
 const MAX_CHARS = 30000; // V1 behaviour for notes and legacy PDFs
 const TOP_K = 5;
 
 const router = express.Router();
-
-async function generate(prompt) {
-  const model = genAI.getGenerativeModel({ model: GEMINI_MODEL });
-  const result = await model.generateContent(prompt);
-  return result.response.text();
-}
 
 // V1 path: send the whole text (cut at MAX_CHARS) as context.
 async function answerFromFullText(label, text, question) {
@@ -44,6 +34,8 @@ User question: ${question}`;
 // POST /api/ai/chat
 // Body: { contentId, contentType: 'note' | 'file', question }
 router.post('/chat', authMiddleware, async (req, res) => {
+  const reply = (body) => res.json({ ...body, model: modelLabel() });
+
   try {
     const { contentId, contentType, question } = req.body;
 
@@ -57,7 +49,7 @@ router.post('/chat', authMiddleware, async (req, res) => {
     if (contentType === 'note') {
       const note = await Note.findOne({ _id: contentId, userId: req.userId });
       if (!note) return res.status(404).json({ error: 'Note not found' });
-      return res.json(
+      return reply(
         await answerFromFullText(`note titled "${note.title}"`, `Title: ${note.title}\n\n${note.content}`, question)
       );
     }
@@ -70,7 +62,6 @@ router.post('/chat', authMiddleware, async (req, res) => {
       const status = file.status || 'legacy';
 
       if (status === 'completed') {
-        // V2: retrieve the most relevant chunks, then answer with citations.
         const chunks = await searchChunks({
           userId: String(req.userId),
           docIds: [String(file._id)],
@@ -79,7 +70,7 @@ router.post('/chat', authMiddleware, async (req, res) => {
         });
 
         if (chunks.length === 0) {
-          return res.json({
+          return reply({
             answer: "I couldn't find anything relevant in this document.",
             truncated: false,
             sources: [],
@@ -92,27 +83,27 @@ router.post('/chat', authMiddleware, async (req, res) => {
           page: c.page,
           snippet: c.text.slice(0, 160),
         }));
-        return res.json({ answer, truncated: false, sources });
+        return reply({ answer, truncated: false, sources });
       }
 
       if (status === 'processing' || status === 'queued') {
-  return res.status(409).json({ error: 'This document is still being processed.' });
-}
+        return res.status(409).json({ error: 'This document is still being processed.' });
+      }
       if (status === 'failed') {
         return res.status(422).json({ error: 'This document could not be processed.' });
       }
 
       // legacy V1 document
-      return res.json(await answerFromFullText(`PDF file "${file.filename}"`, file.extractedText, question));
+      return reply(await answerFromFullText(`PDF file "${file.filename}"`, file.extractedText, question));
     }
 
     return res.status(400).json({ error: 'contentType must be "note" or "file"' });
   } catch (err) {
-    if (err instanceof ProcessorError) {
+    if (err instanceof ProcessorError || err instanceof LlmError) {
       return res.status(err.status).json({ error: err.message });
     }
     console.error('AI route error:', err.message);
-    res.status(500).json({ error: 'AI request failed: ' + err.message });
+    res.status(500).json({ error: 'AI request failed.' });
   }
 });
 

@@ -100,6 +100,9 @@ export default function ChatPanel({ contentId, contentType, contentTitle, onCita
           >
             {msg.text}
           </div>
+          <span style={{ fontSize: '10px', color: 'var(--text-tertiary)', marginTop: '4px', padding: '0 4px' }}>
+            {msg.role === 'user' ? 'You' : msg.model ? `✦ ${msg.model}` : '✦ SmartNotes AI'}
+          </span>
           {msg.role === 'ai' && msg.sources?.length > 0 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px', maxWidth: '85%' }}>
               {msg.sources.map((source) => (

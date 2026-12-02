@@ -87,3 +87,14 @@ Using `sentence-transformers/all-MiniLM-L6-v2`:
 - Tables are flattened into a single text stream. For example, the Stop-and-Wait / Go-Back-N / Selective Repeat comparison on page 28 loses clear column alignment, and its rows continue across the page 27–28 boundary.
 - Some chunks start or end mid-sentence or mid-value. Page 20 chunk 1 starts with “up end-to-end” and splits the crosspoint calculation; page 49 chunks split the sliding-window question. Neighboring chunks overlap these boundaries, preserving some context but repeating text.
 - The page 20 crosspoint example extracts `1000 x 1000 needs 106`; the intended exponent or superscript appears to be lost or flattened. Numeric and table-heavy content should be checked against the source PDF before relying on it.
+
+## LLM comparison
+
+One run on the 50-page Computer Networks handbook, using 18 questions (15 answerable and 3 no-answer probes), temperature 0.2, and this MacBook Air. The comparison used Gemini 2.5 Flash and Ollama Qwen3 4B. `ollama ps` reported Qwen3 4B at 3.2 GB, using 100% GPU, during the measurement session.
+
+| Model | Avg score (0–2) | Full marks | Invented claims | Median latency (ms) | Automatic citations on answerable questions | Cited an expected page |
+|---|---:|---:|---:|---:|---:|---:|
+| Gemini 2.5 Flash | 1.94 | 17/18 | 0 | 1,379 | 14/15 | 13/15 |
+| Ollama Qwen3 4B | 1.22 | 11/18 | 0 | 100,154 | 7/15 | 7/15 |
+
+Gemini completed all 18 questions; Ollama timed out on 7, and its reported median response time was about 100 seconds. Both models refused all three no-answer probes correctly, and the blind grading found no unsupported claims in either model’s answers. Gemini scored higher on 7 questions and the models tied on 11; this is a small sample, so the result is directional rather than conclusive. This was one run on one document on this machine; results may vary with hardware and load, and Gemini’s hosted model can change over time. Ollama processes the prompt locally, while Gemini sends the prompt and retrieved document excerpts to Google.

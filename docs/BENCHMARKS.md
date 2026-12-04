@@ -1,48 +1,50 @@
-**# Benchmarks**
+# SmartNotes AI Performance Benchmarks
+
+This report records local measurements for PDF extraction, indexing, retrieval, and answer generation. Results describe this development setup and workload; they are not service-level guarantees.
+
+## Extraction-only measurements
+
+These runs measure PDF text extraction without chunking, embedding, or vector storage.
 
 | Document | Pages | Stage | Seconds | Peak RAM (MB) |
 |---|---:|---|---:|---:|
-| Synthetic text PDF | 50 | extraction | 0.18 | 40.11 |
-| Synthetic text PDF | 300 | extraction | 0.48 | 40.80 |
-| Synthetic text PDF | 1000 | extraction | 1.13 | 41.64 |
-| CN_CIC307_Handbook_Unit1_2.pdf | 50 | extraction | 0.12 | 37.53 |
+| Synthetic text PDF | 50 | Extraction | 0.18 | 40.11 |
+| Synthetic text PDF | 300 | Extraction | 0.48 | 40.80 |
+| Synthetic text PDF | 1,000 | Extraction | 1.13 | 41.64 |
+| CN_CIC307_Handbook_Unit1_2.pdf | 50 | Extraction | 0.12 | 37.53 |
 
-## Embedding benchmarks
+## Embedding measurements
+
+The table reports individual extraction-to-embedding runs. The pipeline includes Qdrant storage; `truncated_by_model` counts chunks whose text exceeds the embedding model's input limit.
 
 | Document | Pages | Run | Chunks | Chunks/s | Total seconds | Peak RAM (MiB) | `truncated_by_model` |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Synthetic text PDF | 300 | 1 | 900 | 341.6 | 7.37 | — | 0 |
 | Synthetic text PDF | 300 | 2 | 900 | 410.2 | 4.71 | — | 0 |
-| Synthetic text PDF | 1000 | 1 | 3000 | 476.7 | 10.24 | 646.26 | 0 |
+| Synthetic text PDF | 1,000 | 1 | 3,000 | 476.7 | 10.24 | 646.26 | 0 |
 | CN_CIC307_Handbook_Unit1_2.pdf | 50 | 1 | 171 | 137.9 | 3.13 | — | 32 |
 
- The 1000-page peak is 677,773,312 bytes, converted to 646.26 MiB. Its truncation count was calculated with the same model tokenizer because the terminal filter omitted that JSON field.
+The 1,000-page peak is 677,773,312 bytes, converted to 646.26 MiB. Its truncation count was calculated with the model tokenizer because the terminal output omitted that field.
 
-## Day 6 blocking API timings
+## Upload and chat latency
 
-These upload timings are elapsed `curl` `time_total` measurements from the Day 6 synchronous flow, where the request waits for extraction, embedding, and Qdrant storage. Chat timings measure one request through answer generation.
+Upload response time is measured separately from time to completion for the queued worker path. A dash means the measurement was not recorded. Chat times are single-request measurements.
 
-| Document | Pages | Upload total (s) | Chat answer (s) |
-|---|---:|---:|---:|
-| Synthetic text PDF (`sample_50.pdf`) | 50 | 0.923 | 2.041 |
-| Synthetic text PDF (`sample_300.pdf`) | 300 | 3.301 | 1.805 |
+| Document | Pages | Processing mode | Upload response (s) | Upload to completed (s) |
+|---|---:|---|---:|---:|
+| `sample_300.pdf` | 300 | Synchronous | 3.301 | 3.301 |
+| `sample_300.pdf` | 300 | Queued | — | — |
+| `sample_1000.pdf` | 1,000 | Synchronous | — | — |
+| `sample_1000.pdf` | 1,000 | Queued | 0.112 | 11.53 |
 
-For each PDF, record `curl -w '%{time_total}\n'` for its upload and for one chat request against its returned file ID. Keep Qdrant, the processor, and Express running, and use the same question for both chat measurements so the results are comparable.
+| Document | Pages | Chat answer time (s) |
+|---|---:|---:|
+| `sample_50.pdf` | 50 | 2.041 |
+| `sample_300.pdf` | 300 | 1.805 |
 
-## Upload timing comparison
+## Worker page-batch experiment
 
-Day 6 handled indexing before responding, so the response time also represents time to completion. Day 8 responds after queueing; its completion duration includes queue wait and background processing. Day 8 completion duration is measured from the file record's `createdAt` to its `updatedAt` when marked `completed`. The 300-page Day 6 upload returned `completed` with 1,500 chunks in 3.301 seconds.
-
-| Document | Pages | Day 6 blocking response (s) | Day 6 upload to completed (s) | Day 8 queued response (s) | Day 8 upload to completed (s) |
-|---|---:|---:|---:|---:|---:|
-| Synthetic text PDF (`sample_300.pdf`) | 300 | 3.301 | 3.301 | pending | pending |
-| Synthetic text PDF (`sample_1000.pdf`) | 1000 | pending | pending | 0.112 | 11.53 |
-
-For Day 8, record `curl` `time_total` for the upload response. Measure time to completion as the difference between the file record's `createdAt` and its `updatedAt` after status becomes `completed`.
-
-## Batch-size experiment
-
-Measured upload-to-completed time for `sample_1000.pdf`. Each run used a separate upload and the indicated worker `BATCH_PAGES` setting.
+These are upload-to-completion measurements for `sample_1000.pdf`.
 
 | `BATCH_PAGES` | Total seconds |
 |---:|---:|
@@ -50,60 +52,64 @@ Measured upload-to-completed time for `sample_1000.pdf`. Each run used a separat
 | 25 | 12.72 |
 | 100 | 10.65 |
 
-Larger batches completed faster in these runs. Progress feels coarser at 100 pages because the worker reports progress after each larger batch rather than in smaller increments.
+Larger batches completed faster in these runs. Progress updates are coarser at 100 pages because the worker reports progress after each larger batch.
 
-## Reliability tests
+## Reliability and recovery
 
-| Test | Observation | Vectors before full recovery | Final vectors | Recovery time |
+| Scenario | Observation | Vectors before full recovery | Final vectors | Recovery time |
 |---|---|---:|---:|---:|
-| Test 2: 1,000-page crash-window recovery | Crashed after storing pages 51–75 without checkpointing; resumed from page 51 and completed. | Not recorded | 5,000 | 76.25 s |
-| Test 3: 300-page self-healing | After deleting vectors for pages 1–25, verification found 1,375 vectors instead of 1,500. The worker restarted from page 1 and completed. | 1,375 at verification | 1,500 | Not recorded |
+| 1,000-page crash-window recovery | The worker crashed after storing pages 51–75 before checkpointing, resumed from page 51, and completed. | Not recorded | 5,000 | 76.25 s |
+| 300-page index repair | After vectors for pages 1–25 were removed, verification found 1,375 instead of 1,500; the worker restarted from page 1. | 1,375 at verification | 1,500 | Not recorded |
 
 ## Retrieval quality
 
-Results use 15 answerable questions; the three no-answer probes are excluded from hit-rate and MRR. Average latency is the evaluation script's query-embedding-plus-search time.
+Metrics use 15 answerable questions; three no-answer probes are excluded from hit rates and MRR. Average latency is query embedding plus vector search.
 
-| Chunk size (chars) | Overlap (chars) | Chunks | Hit@1 | Hit@3 | Hit@5 | MRR | Avg latency (ms) | `truncated_by_model` |
+| Chunk size (chars) | Overlap (chars) | Chunks | Hit@1 | Hit@3 | Hit@5 | MRR | Average latency (ms) | `truncated_by_model` |
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 500 | 80 | 307 | 11/15 (73%) | 13/15 (87%) | 14/15 (93%) | 0.817 | 19 | 4 |
 | 900 | 150 | 171 | 12/15 (80%) | 12/15 (80%) | 13/15 (87%) | 0.833 | 21 | 32 |
-| 1400 | 200 | 114 | 13/15 (87%) | 14/15 (93%) | 15/15 (100%) | 0.906 | 19 | 77 |
+| 1,400 | 200 | 114 | 13/15 (87%) | 14/15 (93%) | 15/15 (100%) | 0.906 | 19 | 77 |
 
-The lower-ranked results were usually related but incomplete: the IP/MAC hop-address question was drawn toward packet-switching address text on page 21, while the expected answer is on page 12. The PPP query matched the introduction on page 29 more strongly than its phases on page 30 and comparison table on page 31; at 500/80, a transmission-modes query also missed page 14 in favor of related physical-layer pages. The 1400-character run scores highest, but truncates 77 of 114 chunks, so its perfect hit@5 does not mean all chunk content was searchable.
+The lower-ranked results were usually related but incomplete. The IP/MAC hop-address question was drawn toward packet-switching address text on page 21, while the expected answer is on page 12. The PPP query matched its introduction on page 29 more strongly than its phases on page 30 and comparison table on page 31. At 500/80, a transmission-modes query also missed page 14 in favor of related physical-layer pages. The 1,400-character setting scored highest, but truncates 77 of 114 chunks, so its hit@5 does not mean all chunk content was searchable.
 
-## Similarity sanity check
+## Similarity check
 
 Using `sentence-transformers/all-MiniLM-L6-v2`:
 
 | Text pair | Similarity |
 |---|---:|
-| “How do I reset my password?” ↔ “I forgot my login credentials” | 0.678 |
-| “How do I reset my password?” ↔ “Banana bread needs ripe bananas” | 0.043 |
-
-## Observations
-
-- The opening and ending look sensible: page 1 begins with the handbook title, and the final chunk ends with the complete U2-Q32 question. The table of contents on page 2 is also extracted, including dot leaders, so front matter may appear in search results.
-- A running header is repeated throughout the handbook (`Computer Networks (CIC-307) | GGSIPU B.Tech IT | Unit I & II Handbook | Page … | Q&A format …`). It adds noise to chunks; page numbers are embedded in that header rather than appearing as separate lines.
-- Tables are flattened into a single text stream. For example, the Stop-and-Wait / Go-Back-N / Selective Repeat comparison on page 28 loses clear column alignment, and its rows continue across the page 27–28 boundary.
-- Some chunks start or end mid-sentence or mid-value. Page 20 chunk 1 starts with “up end-to-end” and splits the crosspoint calculation; page 49 chunks split the sliding-window question. Neighboring chunks overlap these boundaries, preserving some context but repeating text.
-- The page 20 crosspoint example extracts `1000 x 1000 needs 106`; the intended exponent or superscript appears to be lost or flattened. Numeric and table-heavy content should be checked against the source PDF before relying on it.
+| “How do I reset my password?” / “I forgot my login credentials” | 0.678 |
+| “How do I reset my password?” / “Banana bread needs ripe bananas” | 0.043 |
 
 ## LLM comparison
 
-One run on the 50-page Computer Networks handbook, using 18 questions (15 answerable and 3 no-answer probes), temperature 0.2, and this MacBook Air. The comparison used Gemini 2.5 Flash and Ollama Qwen3 4B. `ollama ps` reported Qwen3 4B at 3.2 GB, using 100% GPU, during the measurement session.
+One run used 18 questions (15 answerable and three no-answer probes) about the 50-page Computer Networks handbook, with temperature 0.2, on this MacBook Air. Models compared were Gemini 2.5 Flash and Ollama Qwen3 4B. `ollama ps` reported Qwen3 4B at 3.2 GB, using 100% GPU, during the measurement session.
 
-| Model | Avg score (0–2) | Full marks | Invented claims | Median latency (ms) | Automatic citations on answerable questions | Cited an expected page |
+| Model | Average score (0–2) | Full marks | Invented claims | Median latency (ms) | Cites on answerable questions | Cited an expected page |
 |---|---:|---:|---:|---:|---:|---:|
 | Gemini 2.5 Flash | 1.94 | 17/18 | 0 | 1,379 | 14/15 | 13/15 |
 | Ollama Qwen3 4B | 1.22 | 11/18 | 0 | 100,154 | 7/15 | 7/15 |
 
-Gemini completed all 18 questions; Ollama timed out on 7, and its reported median response time was about 100 seconds. Both models refused all three no-answer probes correctly, and the blind grading found no unsupported claims in either model’s answers. Gemini scored higher on 7 questions and the models tied on 11; this is a small sample, so the result is directional rather than conclusive. This was one run on one document on this machine; results may vary with hardware and load, and Gemini’s hosted model can change over time. Ollama processes the prompt locally, while Gemini sends the prompt and retrieved document excerpts to Google.
+Gemini completed all 18 questions; Ollama timed out on 7. Both models refused all three no-answer probes correctly, and blind grading found no unsupported claims. Gemini scored higher on 7 questions and the models tied on 11. This is a small sample from one document and one run; results vary with hardware and load, and Gemini's hosted model may change over time. Ollama processes prompts locally, while Gemini sends prompts and retrieved document excerpts to Google.
 
-## Day 13: ingestion and search performance
+## Ingestion and search performance
 
 ### Environment and method
 
-Apple M4 MacBook Air, 16 GB RAM, macOS 26.5.2, Python 3.15.2, PyTorch 2.15.0 (4 threads), PyMuPDF 1.28.2, Qdrant server 1.20.2, and qdrant-client 1.20.0. Pipeline runs warmed the embedding model, then measured extraction/chunking, embedding, and Qdrant upsert separately in fresh processes. Times below exclude model loading. Synthetic PDFs repeat a paragraph and measure throughput/resource use, not retrieval quality. Values are medians; ranges show the observed runs. The batch-64, 500-page case has six recorded runs because it was measured in two sets.
+| Component | Configuration |
+|---|---|
+| Computer | MacBook Air, Apple M4, 16 GB RAM |
+| Operating system | macOS 26.5.2 |
+| Python | 3.15.2 |
+| FastAPI | 0.165.0 |
+| PyMuPDF | 1.28.2 |
+| qdrant-client | 1.20.0 |
+| sentence-transformers | 6.3.0 |
+| PyTorch | 2.15.0, 4 threads |
+| Qdrant server | 1.20.2 |
+
+Pipeline measurements warmed the embedding model, then timed extraction/chunking, embedding, and Qdrant upsert separately in fresh processes. The pipeline times below exclude model loading. Synthetic PDFs repeat a paragraph and measure speed and resource use, not search quality. Values are medians with the observed range. The 500-page, batch-64 configuration has six recorded runs because it was measured in two sets.
 
 ### Ingestion scaling (embedding batch 64)
 
@@ -123,7 +129,7 @@ Apple M4 MacBook Air, 16 GB RAM, macOS 26.5.2, Python 3.15.2, PyTorch 2.15.0 (4 
 | 64 | 6 | 3.94 (3.88–4.19) | 126.88 | 702 |
 | 128 | 3 | 3.74 (3.72–3.89) | 133.75 | 711 |
 
-Batch 128 had the best median throughput, about 5.4% higher than batch 64, with about 9 MB more peak RSS. `ingest_pdf` now defaults to 128.
+Batch 128 had the best median throughput, about 5.4% higher than batch 64, with about 9 MB more peak RSS. The ingestion pipeline default is 128.
 
 ### Worker page batch (synthetic 500-page PDF)
 
@@ -131,10 +137,10 @@ Batch 128 had the best median throughput, about 5.4% higher than batch 64, with 
 |---:|---:|---:|---|
 | 10 | 1 | 11.3 | |
 | 25 | 1 | 7.5 | |
-| 50 (intended) | 1 | 6.1 | `bench-e2e` recorded `default`; setting attribution is unverified. |
+| 50 (intended) | 1 | 6.1 | The benchmark output recorded `default`; setting attribution is unverified. |
 | 100 | 2 | 5.4 (5.4–5.4) | Progress updates are coarser. |
 
-The two confirmed 100-page runs were fastest, so the worker default is now 100. The 50-page run needs a clearly labelled repeat before treating the “smallest setting within 5% of fastest” rule as fully verified; the other page-batch settings also have only one run.
+The two confirmed 100-page runs were fastest, so the worker default is 100. The 50-page result needs a clearly labelled repeat before the “smallest setting within 5% of fastest” rule is verified; the other settings also have fewer than three runs.
 
 ### Search latency as the collection grows
 
@@ -148,6 +154,14 @@ The two confirmed 100-page runs were fastest, so the worker default is now 100. 
 
 The 100k measurement is provisional: Qdrant was still `yellow`, with 143,869 indexed vectors out of 173,869 points. `docker stats` showed about 850 MiB for Qdrant at that point, so search may have overlapped optimizer work. The “during indexing” p95 was 24 ms versus 21 ms idle, a small increase; the 500-page upload completed in about 5.4 seconds, so overlap with the full search run was not guaranteed.
 
-### Capacity forecast and limits
+## Capacity forecast
 
-The synthetic 1,000-page run used about 4.28 KB per chunk and five chunks per page, or roughly 20.9 MiB per 1,000 pages on this setup. The measured pipeline time was 7.93 seconds per 1,000 pages; a 2,000-page estimate is about 16 seconds if throughput stays similar. These are forecasts, not measured larger documents. Embedding took about two-thirds of synthetic pipeline time and 76% on the real PDF. Disk deltas varied sharply, including negative values when Qdrant storage changed between measurements, so disk-per-chunk figures are approximate. The repeated-paragraph PDFs do not represent real search quality, and the collection-growth and contention measurements should be repeated after Qdrant indexing fully catches up.
+The synthetic 1,000-page run used about 4.28 KB per chunk and five chunks per page. That gives roughly 21.4 MB (20.9 MiB) per 1,000 pages on this setup. The measured pipeline time was 7.93 seconds per 1,000 pages; a 2,000-page estimate is about 16 seconds if throughput stays similar. These are forecasts, not measured larger documents.
+
+## Largest tested
+
+The largest synthetic document was 1,000 pages: median pipeline time 7.93 seconds, peak RSS 711 MB, and about 20.9 MiB of Qdrant storage delta. The largest real PDF was 991 pages: median pipeline time 7.76 seconds, peak RSS 774 MB, and about 13.9 MB of storage delta.
+
+## Findings and limitations
+
+Embedding consumed about two-thirds of synthetic pipeline time and 76% for the real PDF. Increasing the embedding batch from 64 to 128 improved median throughput by about 5.4% and raised peak RSS by about 9 MB. Search p95 rose from 21 ms idle to 24 ms in the attempted concurrent-indexing run, but the overlap was not guaranteed; the 100k-vector measurement also ran before Qdrant finished indexing. Disk deltas varied sharply, including negative values during Qdrant storage changes, so disk-per-chunk figures are approximate; repeated-paragraph PDFs measure performance, not real-world search relevance.

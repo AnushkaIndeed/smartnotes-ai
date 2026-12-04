@@ -7,7 +7,7 @@ const { nextBatch } = require('./batches');
 const { resumePoint } = require('./resume');
 const { MAX_PDF_PAGES, exceedsPageLimit, pageLimitMessage } = require('./limits');
 
-const BATCH_PAGES = Number(process.env.BATCH_PAGES || 25);
+const BATCH_PAGES = Number(process.env.BATCH_PAGES || 100);
 // Test hook: exit right after the Nth batch is stored in Qdrant but BEFORE its checkpoint is saved.
 const CRASH_AFTER_BATCH = Number(process.env.DEBUG_CRASH_AFTER_BATCH || 0);
 

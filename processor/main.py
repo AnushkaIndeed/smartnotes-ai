@@ -50,6 +50,8 @@ class Hit(BaseModel):
 class SearchResponse(BaseModel):
     results: list[Hit]
     took_ms: int
+    embed_ms: int
+    search_ms: int
 
 
 @app.get("/health")
@@ -61,11 +63,17 @@ def health():
 # instead of blocking the event loop.
 @app.post("/search", response_model=SearchResponse, dependencies=[Depends(require_internal_key)])
 def search_endpoint(req: SearchRequest, request: Request):
-    started = time.perf_counter()
+    t0 = time.perf_counter()
     vector = embedder.embed_texts([req.question])[0]
+    t1 = time.perf_counter()
     results = vectorstore.search(request.app.state.qdrant, vector, req.user_id, req.doc_ids, req.top_k)
-    return {"results": results, "took_ms": round((time.perf_counter() - started) * 1000)}   
-
+    t2 = time.perf_counter()
+    return {
+        "results": results,
+        "took_ms": round((t2 - t0) * 1000),
+        "embed_ms": round((t1 - t0) * 1000),
+        "search_ms": round((t2 - t1) * 1000),
+    }
 def _resolve(file_key: str):
     try:
         return resolve_storage_path(file_key)

@@ -98,3 +98,56 @@ One run on the 50-page Computer Networks handbook, using 18 questions (15 answer
 | Ollama Qwen3 4B | 1.22 | 11/18 | 0 | 100,154 | 7/15 | 7/15 |
 
 Gemini completed all 18 questions; Ollama timed out on 7, and its reported median response time was about 100 seconds. Both models refused all three no-answer probes correctly, and the blind grading found no unsupported claims in either model’s answers. Gemini scored higher on 7 questions and the models tied on 11; this is a small sample, so the result is directional rather than conclusive. This was one run on one document on this machine; results may vary with hardware and load, and Gemini’s hosted model can change over time. Ollama processes the prompt locally, while Gemini sends the prompt and retrieved document excerpts to Google.
+
+## Day 13: ingestion and search performance
+
+### Environment and method
+
+Apple M4 MacBook Air, 16 GB RAM, macOS 26.5.2, Python 3.15.2, PyTorch 2.15.0 (4 threads), PyMuPDF 1.28.2, Qdrant server 1.20.2, and qdrant-client 1.20.0. Pipeline runs warmed the embedding model, then measured extraction/chunking, embedding, and Qdrant upsert separately in fresh processes. Times below exclude model loading. Synthetic PDFs repeat a paragraph and measure throughput/resource use, not retrieval quality. Values are medians; ranges show the observed runs. The batch-64, 500-page case has six recorded runs because it was measured in two sets.
+
+### Ingestion scaling (embedding batch 64)
+
+| Dataset | Pages | Chunks | Runs | Pipeline seconds (median; range) | Pages/s | Embed share | Peak RSS (MB) | Disk delta (MB) | KB/chunk |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Synthetic | 100 | 500 | 3 | 0.82 (0.81–0.85) | 121.42 | 67% | 693 | 1.1 | 2.18 |
+| Synthetic | 500 | 2,500 | 6 | 3.94 (3.88–4.19) | 126.88 | 67% | 702 | 10.5 | 4.29 |
+| Synthetic | 1,000 | 5,000 | 3 | 7.93 (7.88–8.13) | 126.03 | 67% | 711 | 20.9 | 4.28 |
+| Real: *AI Engineering* | 991 | 3,117 | 3 | 7.76 (7.74–7.97) | 127.78 | 76% | 774 | 13.9 | 4.55 |
+
+### Embedding batch size (synthetic 500-page PDF)
+
+| Embedding batch | Runs | Pipeline seconds (median; range) | Chunks/s | Peak RSS (MB) |
+|---:|---:|---:|---:|---:|
+| 16 | 3 | 5.84 (5.68–6.01) | 85.67 | 656 |
+| 32 | 3 | 4.30 (4.27–4.31) | 116.18 | 700 |
+| 64 | 6 | 3.94 (3.88–4.19) | 126.88 | 702 |
+| 128 | 3 | 3.74 (3.72–3.89) | 133.75 | 711 |
+
+Batch 128 had the best median throughput, about 5.4% higher than batch 64, with about 9 MB more peak RSS. `ingest_pdf` now defaults to 128.
+
+### Worker page batch (synthetic 500-page PDF)
+
+| `BATCH_PAGES` | Runs | Upload-to-completed seconds | Note |
+|---:|---:|---:|---|
+| 10 | 1 | 11.3 | |
+| 25 | 1 | 7.5 | |
+| 50 (intended) | 1 | 6.1 | `bench-e2e` recorded `default`; setting attribution is unverified. |
+| 100 | 2 | 5.4 (5.4–5.4) | Progress updates are coarser. |
+
+The two confirmed 100-page runs were fastest, so the worker default is now 100. The 50-page run needs a clearly labelled repeat before treating the “smallest setting within 5% of fastest” rule as fully verified; the other page-batch settings also have only one run.
+
+### Search latency as the collection grows
+
+| Load | Requests | Whole request p50/p95 (ms) | Question embedding p50/p95 (ms) | Qdrant search p50/p95 (ms) |
+|---|---:|---:|---:|---:|
+| Baseline | 100 | 11 / 15 | 7 / 11 | 2 / 3 |
+| +20k other-user vectors | 100 | 11 / 14 | 8 / 11 | 2 / 4 |
+| +100k other-user vectors | 100 | 12 / 18 | 8 / 13 | 2 / 6 |
+| Idle | 40 | 12 / 21 | 7 / 11 | 3 / 11 |
+| During upload/indexing attempt | 40 | 12 / 24 | 8 / 11 | 3 / 12 |
+
+The 100k measurement is provisional: Qdrant was still `yellow`, with 143,869 indexed vectors out of 173,869 points. `docker stats` showed about 850 MiB for Qdrant at that point, so search may have overlapped optimizer work. The “during indexing” p95 was 24 ms versus 21 ms idle, a small increase; the 500-page upload completed in about 5.4 seconds, so overlap with the full search run was not guaranteed.
+
+### Capacity forecast and limits
+
+The synthetic 1,000-page run used about 4.28 KB per chunk and five chunks per page, or roughly 20.9 MiB per 1,000 pages on this setup. The measured pipeline time was 7.93 seconds per 1,000 pages; a 2,000-page estimate is about 16 seconds if throughput stays similar. These are forecasts, not measured larger documents. Embedding took about two-thirds of synthetic pipeline time and 76% on the real PDF. Disk deltas varied sharply, including negative values when Qdrant storage changed between measurements, so disk-per-chunk figures are approximate. The repeated-paragraph PDFs do not represent real search quality, and the collection-growth and contention measurements should be repeated after Qdrant indexing fully catches up.

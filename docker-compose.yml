@@ -1,8 +1,6 @@
 services:
   qdrant:
-    image: qdrant/qdrant:latest
-    ports:
-      - "127.0.0.1:6333:6333"
+    image: qdrant/qdrant:v1.20.2
     volumes:
       - qdrant_data:/qdrant/storage
     restart: unless-stopped
@@ -10,12 +8,107 @@ services:
   redis:
     image: redis:7-alpine
     command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
-    ports:
-      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
+    restart: unless-stopped
+
+  processor:
+    build:
+      context: ./processor
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      STORAGE_DIR: /data/storage
+      PROCESSOR_API_KEY: ${PROCESSOR_API_KEY:-}
+      HF_HOME: /models
+    volumes:
+      - document_storage:/data/storage
+    depends_on:
+      - qdrant
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./server
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      MONGO_URI: ${MONGO_URI:?Set MONGO_URI in the root .env file}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      REDIS_URL: redis://redis:6379
+      PROCESSOR_URL: http://processor:8001
+      PROCESSOR_API_KEY: ${PROCESSOR_API_KEY:-}
+      STORAGE_DIR: /data/storage
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-2000}
+      BATCH_PAGES: ${BATCH_PAGES:-25}
+    volumes:
+      - document_storage:/data/storage
+    depends_on:
+      redis:
+        condition: service_started
+      processor:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 20s
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: ./server
+    command: ["node", "worker.js"]
+    environment:
+      NODE_ENV: production
+      MONGO_URI: ${MONGO_URI:?Set MONGO_URI in the root .env file}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the root .env file}
+      LLM_PROVIDER: ${LLM_PROVIDER:-gemini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:4b}
+      REDIS_URL: redis://redis:6379
+      PROCESSOR_URL: http://processor:8001
+      PROCESSOR_API_KEY: ${PROCESSOR_API_KEY:-}
+      STORAGE_DIR: /data/storage
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-50}
+      MAX_PDF_PAGES: ${MAX_PDF_PAGES:-2000}
+      BATCH_PAGES: ${BATCH_PAGES:-25}
+    volumes:
+      - document_storage:/data/storage
+    depends_on:
+      redis:
+        condition: service_started
+      processor:
+        condition: service_healthy
+    restart: unless-stopped
+
+  client:
+    build:
+      context: ./client
+      args:
+        VITE_API_URL: /api
+    ports:
+      - "127.0.0.1:${WEB_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
   qdrant_data:
   redis_data:
+  document_storage:

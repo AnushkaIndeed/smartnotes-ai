@@ -1,6 +1,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const { startWorker } = require('./lib/worker');
+const { closeQueue } = require('./lib/queue');
 
 async function main() {
   await mongoose.connect(process.env.MONGO_URI);
@@ -16,6 +17,7 @@ async function main() {
     closing = true;
     console.log(`[worker] ${signal}: finishing the current job (press Ctrl+C again to force)...`);
     await worker.close();
+    await closeQueue();
     await mongoose.disconnect();
     process.exit(0);
   };

@@ -1,7 +1,8 @@
 const { Worker, UnrecoverableError } = require('bullmq');
 const File = require('../models/File');
 const { inspectDocument, ingestBatch, countChunks, deleteVectors, ProcessorError } = require('./processor');
-const { QUEUE_NAME, createConnection } = require('./queue');
+const { QUEUE_NAME, createConnection, getQueue, requeueIngest } = require('./queue');
+const { requeueOrphans } = require('./orphanRecovery');
 const { isFinalFailure, retryNote } = require('./jobPolicy');
 const { nextBatch } = require('./batches');
 const { resumePoint } = require('./resume');
@@ -126,6 +127,8 @@ function startWorker() {
   });
 
   worker.on('error', (err) => console.error('[worker] error:', err.message));
+  requeueOrphans({ File, getQueue, requeueIngest })
+    .catch((err) => console.error('[worker] orphan check failed:', err.message));
   return worker;
 }
 

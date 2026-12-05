@@ -17,7 +17,15 @@ from settings import COLLECTION
 async def lifespan(app: FastAPI):
     embedder.get_model()  # load the model once at startup, not on the first question
     app.state.qdrant = vectorstore.get_client()
-    vectorstore.ensure_collection(app.state.qdrant, embedder.dimension())
+    for attempt in range(30):
+        try:
+            vectorstore.ensure_collection(app.state.qdrant, embedder.dimension())
+            break
+        except Exception:
+            if attempt == 29:
+                app.state.qdrant.close()
+                raise
+            time.sleep(2)
     yield
     app.state.qdrant.close()
 

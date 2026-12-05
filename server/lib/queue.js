@@ -26,6 +26,13 @@ function getQueue() {
   return queue;
 }
 
+async function closeQueue() {
+  if (!queue) return;
+  const current = queue;
+  queue = null;
+  await current.close();
+}
+
 // jobId = fileId, so the same file cannot be queued twice at once.
 async function enqueueIngest(fileId) {
   const id = String(fileId);
@@ -58,4 +65,4 @@ async function removeIngestJob(fileId) {
     console.warn(`[queue] could not remove job ${fileId}: ${err.message}`);
   }
 }
-module.exports = { QUEUE_NAME, createConnection, enqueueIngest, requeueIngest, removeIngestJob };
+module.exports = { QUEUE_NAME, createConnection, getQueue, closeQueue, enqueueIngest, requeueIngest, removeIngestJob };

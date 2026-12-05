@@ -3,3 +3,10 @@ __pycache__/
 uploads/
 processor/output/
 processor/samples/*.pdf
+.env
+.DS_Store
+node_modules/
+server/node_modules/
+server/storage/
+server/scripts/out/
+client/node_modules/

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from 'react';
 import { useAI } from '../hooks/useAI';
 
-export default function ChatPanel({ contentId, contentType, contentTitle }) {
+export default function ChatPanel({ contentId, contentType, contentTitle, onCitationClick, disabledMessage }) {
   const [input, setInput] = useState('');
   const { messages, loading, error, sendMessage, clearMessages } = useAI();
   const bottomRef = useRef(null);
+  const canSend = !loading && !disabledMessage && input.trim().length > 0;
 
   // Clear chat history when user switches to a different note/file
   useEffect(() => {
@@ -18,6 +19,7 @@ export default function ChatPanel({ contentId, contentType, contentTitle }) {
   }, [messages, loading]);
 
   const handleSend = () => {
+    if (disabledMessage) return;
     if (!input.trim() || loading) return;
     sendMessage(contentId, contentType, input.trim());
     setInput('');
@@ -70,32 +72,56 @@ export default function ChatPanel({ contentId, contentType, contentTitle }) {
           className="text-xs text-center mt-4"
           style={{ color: 'var(--text-secondary)' }}
         >
-          Ask anything about this {contentType}
+          {disabledMessage || `Ask anything about this ${contentType}`}
         </p>
       )}
 
       {messages.map((msg, i) => (
         <div
           key={i}
-          className={`text-sm rounded-xl p-3 max-w-[90%] whitespace-pre-wrap ${
-            msg.role === 'user' ? 'ml-auto' : ''
-          }`}
-          style={{
-            background:
-              msg.role === 'user'
-                ? 'var(--accent)'
-                : 'var(--bg-secondary)',
-            color:
-              msg.role === 'user'
-                ? '#ffffff'
-                : 'var(--text-primary)',
-            border:
-              msg.role === 'user'
-                ? 'none'
-                : '1px solid var(--border)',
-          }}
+          style={{ display: 'flex', flexDirection: 'column', alignItems: msg.role === 'user' ? 'flex-end' : 'flex-start' }}
         >
-          {msg.text}
+          <div
+            className="text-sm rounded-xl p-3 max-w-[90%] whitespace-pre-wrap"
+            style={{
+              background:
+                msg.role === 'user'
+                  ? 'var(--accent)'
+                  : 'var(--bg-secondary)',
+              color:
+                msg.role === 'user'
+                  ? '#ffffff'
+                  : 'var(--text-primary)',
+              border:
+                msg.role === 'user'
+                  ? 'none'
+                  : '1px solid var(--border)',
+            }}
+          >
+            {msg.text}
+          </div>
+          <span style={{ fontSize: '10px', color: 'var(--text-tertiary)', marginTop: '4px', padding: '0 4px' }}>
+            {msg.role === 'user' ? 'You' : msg.model ? `✦ ${msg.model}` : '✦ SmartNotes AI'}
+          </span>
+          {msg.role === 'ai' && msg.sources?.length > 0 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '6px', maxWidth: '85%' }}>
+              {msg.sources.map((source) => (
+                <button
+                  key={source.n}
+                  type="button"
+                  onClick={() => onCitationClick?.(source.page)}
+                  title={source.snippet}
+                  style={{
+                    padding: '3px 8px', fontSize: '11px', borderRadius: '999px',
+                    background: 'var(--accent-soft)', color: 'var(--accent)',
+                    border: '1px solid var(--border)', cursor: 'pointer',
+                  }}
+                >
+                  [{source.n}] p. {source.page}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       ))}
 
@@ -141,9 +167,9 @@ export default function ChatPanel({ contentId, contentType, contentTitle }) {
         value={input}
         onChange={(e) => setInput(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Ask a question... (Enter to send)"
+        placeholder={disabledMessage || 'Ask a question...'}
         rows={2}
-        disabled={loading}
+        disabled={loading || !!disabledMessage}
         style={{
           background: 'var(--bg-primary)',
           color: 'var(--text-primary)',
@@ -154,10 +180,11 @@ export default function ChatPanel({ contentId, contentType, contentTitle }) {
 
       <button
         onClick={handleSend}
-        disabled={loading || !input.trim()}
+        disabled={!canSend}
         style={{
-          background: 'var(--accent)',
-          color: '#fff',
+          background: canSend ? 'var(--accent)' : 'var(--bg-hover)',
+          color: canSend ? '#fff' : 'var(--text-tertiary)',
+          cursor: canSend ? 'pointer' : 'not-allowed',
         }}
         className="px-4 py-2 rounded-xl text-sm disabled:opacity-50 self-end"
       >

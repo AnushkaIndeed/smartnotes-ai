@@ -1,0 +1,20 @@
+[
+  {"question": "What five components make up a data communication system, and what four properties determine whether the communication is good?", "pages": [4]},
+  {"question": "Which measures does the handbook use to assess network performance, dependability, and protection?", "pages": [5]},
+  {"question": "How would you classify networks covering a building or campus, a city, and a country or continent?", "pages": [7]},
+  {"question": "Name the seven OSI layers, their PDUs, and their main responsibilities.", "pages": [9, 10]},
+  {"question": "How do the OSI and TCP/IP models differ in their layer structure, design history, and role in real networks?", "pages": [10, 11]},
+  {"question": "As a packet crosses routers, which address stays the same end to end, and which address is rewritten at each hop?", "pages": [12]},
+  {"question": "What are the Nyquist bit-rate and Shannon-capacity formulas, and how does each limit a channel?", "pages": [13]},
+  {"question": "How does a receiver distinguish asynchronous, synchronous, and isochronous serial transmission?", "pages": [14]},
+  {"question": "What minimum code distance is needed to detect up to three bit errors or correct up to two?", "pages": [17]},
+  {"question": "Describe how CRC creates a remainder for transmission and how the receiver uses it to check for errors.", "pages": [18]},
+  {"question": "How do circuit, packet, and message switching differ in what they transmit, whether they reserve a path, and their delay or storage needs?", "pages": [20, 21, 22, 23]},
+  {"question": "For a crossbar and a three-stage Clos switch, how are crosspoints counted, and what condition makes the Clos switch non-blocking?", "pages": [20, 21]},
+  {"question": "How do bit stuffing and invalid physical-layer signal patterns mark frame boundaries, and how is stuffed data restored?", "pages": [24, 25]},
+  {"question": "When a frame is lost, what does Go-Back-N retransmit compared with Selective Repeat, and how do their receiver windows differ?", "pages": [27, 28]},
+  {"question": "How does PPP progress from link setup through optional authentication to network configuration, and how does its reliability model compare with HDLC?", "pages": [30, 31]},
+  {"question": "What is the author's favorite programming language?", "pages": []},
+  {"question": "What is the author's date of birth?", "pages": []},
+  {"question": "How many hours did the author spend writing this handbook?", "pages": []}
+]

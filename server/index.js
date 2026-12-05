@@ -4,6 +4,7 @@ const cors = require('cors');
 const path = require('path');
 
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
+require('./lib/llm').resolveProvider(process.env.LLM_PROVIDER);
 console.log('Loaded env from:', path.resolve(__dirname, '.env'));
 
 // Import routes

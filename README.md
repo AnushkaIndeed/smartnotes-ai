@@ -1,116 +1,123 @@
-# ✦ SmartNotes AI
+# SmartNotes AI
 
-> Write notes. Upload PDFs. Chat with your own content using AI.
+SmartNotes lets you write notes, upload PDFs, and chat with information from your own documents. This repository contains a React client, a Node.js API and background worker, and a Python document-processing service.
 
-**[Live Demo](https://smartnotes-ai-alpha.vercel.app)** · **[Backend API](https://smartnotes-ai-backend-silh.onrender.com)**
-
-A full-stack note-taking app with an AI chat layer. Write notes, organize them into folders, upload PDFs, and ask an LLM questions about your own content — the AI answers based only on what you've written, not generic training data. This is a RAG (Retrieval Augmented Generation) pipeline, built from scratch.
-
----
+**Live V1 demo:** [smartnotes-ai-alpha.vercel.app](https://smartnotes-ai-alpha.vercel.app) · **API:** [smartnotes-ai-backend-silh.onrender.com](https://smartnotes-ai-backend-silh.onrender.com)
 
 ## Features
 
-- **JWT authentication** — register, login, protected routes, password hashing with bcrypt
-- **Notes** — create, edit, delete, with debounced auto-save (no save button needed)
-- **Folder organization** — group notes into folders, move notes between them, collapsible sidebar
-- **PDF upload** — text is extracted on upload and stored for AI context
-- **AI chat (RAG)** — ask questions about any note or PDF; the LLM answers using only that content as context
-- **Light / dark mode** — Notion-inspired UI with a persistent theme toggle
-- **Fully deployed** — backend on Railway, frontend on Vercel, MongoDB Atlas for data
+- JWT authentication and user-scoped notes and files
+- Notes with create, edit, delete, and folder organization
+- PDF uploads with asynchronous extraction and indexing
+- Resumable, batched document processing with retry handling
+- Semantic search over document chunks, with page citations in AI answers
+- Gemini or local Ollama as the answer-generation provider
 
-## Tech stack
+## Architecture
 
-| Layer      | Technology                                  |
-|------------|----------------------------------------------|
-| Frontend   | React.js, Tailwind CSS, Vite                  |
-| Backend    | Node.js, Express.js                           |
-| Database   | MongoDB + Mongoose                            |
-| Auth       | JWT (JSON Web Tokens), bcrypt                 |
-| AI         | Google Gemini 2.5 Flash (RAG pipeline)        |
-| Files      | Multer (upload) + pdf-parse (text extraction) |
-| Deploy     | Railway (API) + Vercel (frontend)             |
-
-## How the AI chat works
-
-1. User selects a note or PDF and asks a question
-2. Backend fetches that specific content from MongoDB — scoped to the logged-in user only
-3. Content is injected into the LLM prompt as context (with a length guard to stay within token limits)
-4. Gemini answers based only on the provided content, not its general training data
-
-```
-React frontend
-      ↕ REST API (JSON)
-Node/Express backend ──→ MongoDB (notes, users, files)
-      ↕
-  Gemini API (LLM)
+```text
+React client → Nginx → Node/Express API → MongoDB
+                         ├── Redis/BullMQ → Node worker
+                         └── Python processor → Qdrant
 ```
 
-## Run locally
+The API stores uploaded PDFs in a shared data volume and queues processing in Redis. A separate worker reads the job, asks the Python service to index pages, and writes vectors to Qdrant. A MongoDB connection string is supplied by the operator; this repository does not run MongoDB in Compose.
 
-### Prerequisites
-- Node.js 18+
-- MongoDB Atlas account (free tier)
-- Google Gemini API key (free at aistudio.google.com)
+## Self-host with Docker Compose
 
-### Backend
-```bash
-cd server
-npm install
-```
-Create a `.env` file:
-```
-PORT=5001
-MONGO_URI=your_mongodb_connection_string
-JWT_SECRET=your_random_secret_string
-GEMINI_API_KEY=your_gemini_key
-```
-```bash
-npm run dev
+### Requirements
+
+- Docker Desktop with Compose
+- A MongoDB connection string reachable by Docker (for example, MongoDB Atlas)
+- A Gemini API key for chat, or an Ollama service reachable from the containers
+
+### Configure
+
+From the repository root, create a private environment file and edit it with your own values:
+
+```sh
+cp .env.example .env
+openssl rand -hex 32
 ```
 
-### Frontend
-```bash
-cd client
-npm install
-```
-Create a `.env.development` file:
-```
-VITE_API_URL=http://localhost:5001/api
-```
-```bash
-npm run dev
+Paste the generated value into `JWT_SECRET` in `.env`; add your MongoDB connection string to `MONGO_URI`. For Gemini chat, set `GEMINI_API_KEY`. To use Ollama, set `LLM_PROVIDER=ollama`, and make sure the selected model is already available to Ollama. Do not commit `.env` or put keys in the README.
+
+### Run the full application
+
+```sh
+docker compose config
+docker compose up --build -d
+docker compose ps
 ```
 
-Open `http://localhost:5173`
+Open [http://localhost:8080](http://localhost:8080). The first processor image build downloads CPU-only PyTorch and caches the default embedding model, so the build is large and can take several minutes. Subsequent starts reuse Docker’s build cache.
 
-## Project structure
+The root Compose file runs the client, API, worker, processor, Qdrant, and Redis. The separate `docker-compose.dev.yml` starts only Qdrant and Redis for development when the API and processor run directly on the host:
 
-```
-smartnotes-ai/
-├── server/
-│   ├── models/       User, Note, File schemas
-│   ├── routes/       auth, notes, files, ai
-│   ├── middleware/   JWT auth middleware
-│   └── index.js      Express server entry point
-└── client/
-    └── src/
-        ├── api/          axios instance + interceptors (auth headers, 401 handling)
-        ├── context/      AuthContext, ThemeContext
-        ├── hooks/        useNotes, useFiles, useAI, useDebounce
-        ├── components/   ChatPanel
-        └── pages/        Login, Register, NotesApp
+```sh
+docker compose -f docker-compose.dev.yml up -d
 ```
 
-## Security notes
+Both Compose files use the same folder-derived project name, Qdrant version, Redis service, and named data volumes. `docker compose down` stops containers while keeping data. `docker compose down -v` deletes the named databases and uploaded files; use it only when you intentionally want to erase local data.
 
-Every database query that touches user data filters by `userId`, so one user can never read, edit, or delete another user's notes or files — even if they guess a valid document ID. Passwords are hashed with bcrypt before storage; raw passwords are never persisted. JWT tokens expire after 7 days, and an axios response interceptor auto-logs-out the client on a 401.
+### Test the running app
 
-## What I'd build next
+Generate a small, text-based sample PDF:
 
-- Vector embeddings (e.g. Pinecone) for semantic search across many notes, instead of sending one full document as context
-- Streaming AI responses via Server-Sent Events instead of waiting for the full reply
-- Markdown rendering in the editor
+```sh
+cd processor
+.venv/bin/python make_sample.py 12 ../docs/sample/sample.pdf
+cd ..
+```
 
----
+Run the end-to-end smoke check:
 
-Built by [Anushka Kohli](https://github.com/AnushkaIndeed)
+```sh
+node scripts/smoke.js
+```
+
+Add `--chat` to also call the configured language model. The script creates a temporary user, note, and PDF upload, checks that indexing completes, and removes the note and PDF afterward. The test user remains in MongoDB. To test another server URL, pass `--api http://localhost:PORT/api`.
+
+Useful checks:
+
+```sh
+cd server && npm test
+cd ../processor && .venv/bin/python -m pytest
+cd ../client && npm run build
+```
+
+## Local development
+
+- **API:** `cd server && npm install && npm run dev`
+- **Worker:** `cd server && npm run dev:worker`
+- **Processor:** `cd processor && uvicorn main:app --reload --port 8001`
+- **Client:** `cd client && npm install && npm run dev`
+
+Set the corresponding local environment variables in `server/.env`, the processor environment, and the client’s Vite environment. Do not put secrets in tracked files.
+
+## Repository layout
+
+```text
+client/                   React/Vite app, Dockerfile, and Nginx proxy config
+server/                   Express API, BullMQ worker, tests, and Dockerfile
+processor/                PDF extraction, embeddings, Qdrant API, and Dockerfile
+docs/sample/              Generated PDF used by the end-to-end smoke check
+scripts/smoke.js          API, note, upload, indexing, and optional chat check
+docker-compose.yml        Full self-hosted application stack
+docker-compose.dev.yml    Local Qdrant and Redis services for development
+.env.example              Environment-variable template; copy to private .env
+```
+
+## Validation record
+
+- Local Docker image build: 1m52s for the first successful incremental BuildKit run; an earlier failed attempt had already downloaded several base layers and Python packages. The final source refresh rebuilt in 10.6s from cache. A clean machine will take longer.
+- Built images: `smartnotes-ai-client:latest` (76.4 MB), `smartnotes-ai-api:latest` (560 MB), `smartnotes-ai-worker:latest` (560 MB), and `smartnotes-ai-processor:latest` (2.43 GB).
+- Data services: `qdrant/qdrant:v1.20.2` (296 MB locally) and `redis:7-alpine` (59.3 MB locally).
+
+Sizes are the local Docker image sizes reported after the build; they vary by platform and image updates.
+
+## Security and data
+
+Compose binds the web interface to `127.0.0.1` by default. Change the bind address deliberately before exposing it to a network. MongoDB credentials, JWT secrets, and model API keys belong in the ignored `.env` file. Uploaded PDFs are stored in the `document_storage` volume; vectors and queued jobs are stored in the Qdrant and Redis volumes.
+
+Built by [Anushka Kohli](https://github.com/AnushkaIndeed).

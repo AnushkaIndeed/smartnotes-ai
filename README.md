@@ -4,6 +4,8 @@ SmartNotes lets you write notes, upload PDFs, and chat with information from you
 
 **Live V1 demo:** [smartnotes-ai-alpha.vercel.app](https://smartnotes-ai-alpha.vercel.app) · **API:** [smartnotes-ai-backend-silh.onrender.com](https://smartnotes-ai-backend-silh.onrender.com)
 
+**V2 walkthrough:** [Watch on YouTube](https://youtu.be/Ux8MkgCrpA8) · [Open the demo GIF](docs/media/smartnotes-V2-Demo.gif)
+
 ## Features
 
 - JWT authentication and user-scoped notes and files
@@ -119,5 +121,9 @@ Sizes are the local Docker image sizes reported after the build; they vary by pl
 ## Security and data
 
 Compose binds the web interface to `127.0.0.1` by default. Change the bind address deliberately before exposing it to a network. MongoDB credentials, JWT secrets, and model API keys belong in the ignored `.env` file. Uploaded PDFs are stored in the `document_storage` volume; vectors and queued jobs are stored in the Qdrant and Redis volumes.
+
+## License
+
+Original project code is available under the MIT License. Third-party dependencies and assets remain subject to their respective licenses; see [LICENSE](LICENSE).
 
 Built by [Anushka Kohli](https://github.com/AnushkaIndeed).

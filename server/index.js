@@ -4,6 +4,7 @@ const cors = require('cors');
 const path = require('path');
 
 require('dotenv').config({ path: path.resolve(__dirname, '.env') });
+require('./lib/llm').resolveProvider(process.env.LLM_PROVIDER);
 console.log('Loaded env from:', path.resolve(__dirname, '.env'));
 
 // Import routes
@@ -22,6 +23,8 @@ const configuredFrontendOrigins = (process.env.FRONTEND_URL || '')
   .filter(Boolean);
 const allowedFrontendOrigins = new Set([
   'http://localhost:5173',
+  'http://localhost:8080',
+  'http://127.0.0.1:8080',
   'https://smartnotes-ai-alpha.vercel.app',
   ...configuredFrontendOrigins
 ]);

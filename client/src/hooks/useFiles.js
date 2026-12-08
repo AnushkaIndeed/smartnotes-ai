@@ -29,20 +29,41 @@ export function useFiles() {
   };
 
   const deleteFile = async (id) => {
-    setUploadError('');
-    try {
-      await api.delete(`/files/${id}`);
-      setFiles((prev) => prev.filter((f) => f._id !== id));
-      return true;
-    } catch (err) {
-      setUploadError(err.response?.data?.error || 'Could not delete the PDF.');
-      return false;
-    }
-  };
+  setUploadError('');
+  try {
+    await api.delete(`/files/${id}`);
+    setFiles((prev) => prev.filter((f) => f._id !== id));
+    return true;
+  } catch (err) {
+    setUploadError(err.response?.data?.error || 'Could not delete the PDF.');
+    fetchFiles().catch(() => {}); // the row may now show as "deleting..."
+    return false;
+  }
+};
 
   useEffect(() => {
     fetchFiles();
   }, []);
 
-  return { files, uploading, uploadError, uploadFile, deleteFile };
+  const hasPending = files.some((f) => f.status === 'queued' || f.status === 'processing');
+
+  useEffect(() => {
+  if (!hasPending) return;
+  const timer = setInterval(() => { fetchFiles().catch(() => {}); }, 2000);
+  return () => clearInterval(timer);
+  }, [hasPending]);
+
+  const retryFile = async (id) => {
+  setUploadError('');
+  try {
+    await api.post(`/files/${id}/retry`);
+    await fetchFiles();
+    return true;
+  } catch (err) {
+    setUploadError(err.response?.data?.error || 'Could not retry. Try again.');
+    return false;
+  }
+};
+
+  return { files, uploading, uploadError, uploadFile, deleteFile, retryFile };
 }
